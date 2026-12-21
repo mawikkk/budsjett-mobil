@@ -1,0 +1,69 @@
+// All lagring på telefonen (IndexedDB). Ingenting sendes noe sted.
+
+const NAVN = "budsjett-mobil"; // andre sider på samme github.io-adresse deler lagringsplass
+const LISTER = ["faste", "abonnementer", "utgifter"];
+const ALLE = [...LISTER, "innstillinger"];
+
+let base;
+
+function aapne() {
+  base ??= new Promise((ok, feil) => {
+    const f = indexedDB.open(NAVN, 1);
+    f.onupgradeneeded = () => {
+      for (const liste of LISTER) f.result.createObjectStore(liste, { keyPath: "id" });
+      f.result.createObjectStore("innstillinger", { keyPath: "navn" });
+    };
+    f.onsuccess = () => ok(f.result);
+    f.onerror = () => feil(f.error);
+  });
+  return base;
+}
+
+/** Kjører `arbeid` i én transaksjon: enten lagres alt, eller ingenting. */
+async function transaksjon(lagre, modus, arbeid) {
+  const t = (await aapne()).transaction(lagre, modus);
+  const ferdig = new Promise((ok, feil) => {
+    t.oncomplete = ok;
+    t.onerror = t.onabort = () => feil(new Error("Klarte ikke å lagre på telefonen."));
+  });
+  const svar = arbeid((navn) => t.objectStore(navn));
+  await ferdig;
+  return svar;
+}
+
+export async function lesAlt() {
+  const s = await transaksjon(ALLE, "readonly", (lager) =>
+    Object.fromEntries(ALLE.map((navn) => [navn, lager(navn).getAll()])));
+  const innstilling = (navn, standard) =>
+    s.innstillinger.result.find((i) => i.navn === navn)?.verdi ?? standard;
+  return {
+    lonningsdag: innstilling("lonningsdag", 1),
+    lonn: innstilling("lonn", { vanlig: 0, perioder: {} }),
+    ...Object.fromEntries(LISTER.map((navn) => [navn, s[navn].result])),
+  };
+}
+
+export const lagre = (liste, post) =>
+  transaksjon([liste], "readwrite", (lager) => { lager(liste).put({ id: crypto.randomUUID(), ...post }); });
+
+export const slett = (liste, id) =>
+  transaksjon([liste], "readwrite", (lager) => { lager(liste).delete(id); });
+
+export const lagreInnstillinger = (verdier) =>
+  transaksjon(["innstillinger"], "readwrite", (lager) => {
+    for (const [navn, verdi] of Object.entries(verdier)) lager("innstillinger").put({ navn, verdi });
+  });
+
+/** Erstatter lønn, faste utgifter og abonnementer. Utgifter legges til, aldri fjernes. */
+export const lesInn = (data) => transaksjon(ALLE, "readwrite", (lager) => {
+  for (const liste of ["faste", "abonnementer"]) {
+    lager(liste).clear();
+    for (const post of data[liste]) lager(liste).put({ id: crypto.randomUUID(), ...post });
+  }
+  for (const u of data.utgifter) lager("utgifter").put(u); // samme id gir ingen dobbeltføring
+  lager("innstillinger").put({ navn: "lonn", verdi: data.lonn });
+  lager("innstillinger").put({ navn: "lonningsdag", verdi: data.lonningsdag });
+});
+
+export const slettAlt = () =>
+  transaksjon(ALLE, "readwrite", (lager) => { for (const navn of ALLE) lager(navn).clear(); });
