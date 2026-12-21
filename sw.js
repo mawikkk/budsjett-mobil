@@ -23,10 +23,11 @@ const FILER = [
   "js/tredjepart/jsQR.js",
 ];
 
+const hentAlt = async () => (await caches.open(LAGER))
+  .addAll(FILER.map((f) => new Request(f, { cache: "reload" })));
+
 addEventListener("install", (e) => {
-  e.waitUntil(caches.open(LAGER)
-    .then((lager) => lager.addAll(FILER.map((f) => new Request(f, { cache: "reload" }))))
-    .then(() => skipWaiting()));
+  e.waitUntil(hentAlt().then(() => skipWaiting()));
 });
 
 addEventListener("activate", (e) => {
@@ -38,10 +39,10 @@ addEventListener("activate", (e) => {
 
 addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || !e.request.url.startsWith(registration.scope)) return;
-  e.respondWith((async () => {
-    const lager = await caches.open(LAGER);
-    const treff = await lager.match(e.request.mode === "navigate" ? "index.html" : e.request,
-      { ignoreSearch: true });
-    return treff ?? fetch(e.request);
-  })());
+  const navigering = e.request.mode === "navigate";
+  const treff = caches.open(LAGER)
+    .then((lager) => lager.match(navigering ? "index.html" : e.request, { ignoreSearch: true }));
+  e.respondWith(treff.then((svar) => svar ?? fetch(e.request)));
+  // En annen app på samme adresse kan ha slettet mellomlageret: hent alt på nytt.
+  if (navigering) e.waitUntil(treff.then((svar) => svar ?? hentAlt()).catch(() => {}));
 });
