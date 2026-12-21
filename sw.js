@@ -2,7 +2,7 @@
 //
 // VERSJON må endres når en fil endres, ellers får telefonen aldri den nye utgaven.
 // tests/test_mobilapp.py feiler og oppgir riktig verdi hvis den er glemt.
-const VERSJON = "bc2cfaafd74f";
+const VERSJON = "6163ef0306c4";
 const PREFIKS = "budsjett-mobil-"; // andre sider på samme github.io-adresse deler mellomlager
 const LAGER = PREFIKS + VERSJON;
 

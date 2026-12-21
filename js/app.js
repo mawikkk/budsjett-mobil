@@ -161,7 +161,7 @@ const redigerLonn = () => rediger({
   tittel: "Lønn etter skatt",
   felter: [
     { navn: "vanlig", etikett: "Vanlig lønn per måned", type: "tall" },
-    periodefelt("La stå tomt for å bruke den vanlige lønna."),
+    periodefelt("Lønna du får når perioden starter. La stå tomt for å bruke den vanlige."),
     {
       navn: "lonningsdag", etikett: "Lønningsdag", type: "tall",
       hjelp: "Dag i måneden. Måneden regnes fra lønn til lønn, og lønna kommer første virkedag etter helg og røde dager. 1 gir vanlig kalendermåned.",
@@ -304,7 +304,7 @@ function tegnFaste() {
   const [aar, maaned] = aktivPeriode();
   const nokkel = regn.periodenokkel(aar, maaned);
   const o = regn.oversikt(data, aar, maaned);
-  const utbetales = data.lonningsdag > 1 ? regn.lonningsdato(aar, maaned, data.lonningsdag) : null;
+  const utbetales = data.lonningsdag > 1 ? o.fra : null; // lønna kommer når perioden starter
   const vanlig = (ore, standard) => ore !== standard && `vanligvis ${kr(standard)}`;
   return [
     ...maanedsvalg(o),
