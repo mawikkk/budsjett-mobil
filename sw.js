@@ -2,7 +2,7 @@
 //
 // VERSJON må endres når en fil endres, ellers får telefonen aldri den nye utgaven.
 // tests/test_mobilapp.py feiler og oppgir riktig verdi hvis den er glemt.
-const VERSJON = "6163ef0306c4";
+const VERSJON = "84a9942de193";
 const PREFIKS = "budsjett-mobil-"; // andre sider på samme github.io-adresse deler mellomlager
 const LAGER = PREFIKS + VERSJON;
 
@@ -10,12 +10,16 @@ const FILER = [
   "index.html",
   "manifest.webmanifest",
   "css/stil.css",
+  "fonts/cormorant-garamond-latin-500-normal.woff2",
+  "fonts/inter-latin-400-normal.woff2",
+  "fonts/inter-latin-600-normal.woff2",
   "ikoner/ikon-180.png",
   "ikoner/ikon-192.png",
   "ikoner/ikon-512.png",
   "js/app.js",
   "js/dialog.js",
   "js/dom.js",
+  "js/ikoner.js",
   "js/kode.js",
   "js/lager.js",
   "js/regn.js",

@@ -2,16 +2,17 @@
 
 import { bekreft, skjemadialog } from "./dialog.js";
 import { el, kortDato, langDato, maanedsnavn } from "./dom.js";
+import { ikon, kule, utseende } from "./ikoner.js";
 import { lagKode, lesKode } from "./kode.js";
 import * as lager from "./lager.js";
 import * as regn from "./regn.js";
 import { skannKode } from "./skann.js";
 
 const SIDER = [
-  { id: "oversikt", navn: "Oversikt", tegn: tegnOversikt },
-  { id: "utgifter", navn: "Utgifter", tegn: tegnUtgifter },
-  { id: "faste", navn: "Faste", tegn: tegnFaste },
-  { id: "innstillinger", navn: "Innstillinger", tegn: tegnInnstillinger },
+  { id: "oversikt", navn: "Oversikt", ikon: "oversikt", tegn: tegnOversikt },
+  { id: "utgifter", navn: "Utgifter", ikon: "kurv", tegn: tegnUtgifter },
+  { id: "faste", navn: "Faste", ikon: "hus", tegn: tegnFaste },
+  { id: "innstillinger", navn: "Innstillinger", ikon: "innstillinger", tegn: tegnInnstillinger },
 ];
 const KATEGORIER = ["Bolig", "Mat og dagligvarer", "Transport", "Abonnementer", "Forsikring",
   "Klær og personlig", "Helse", "Fritid", "Gjeld", "Annet"];
@@ -240,14 +241,14 @@ const maanedsvalg = (o) => [
 
 const nyUtgift = () => knapp("Ny utgift", () => redigerUtgift(), { className: "hoved bred" });
 
-/** Én post i en liste. Med `onEndre` er hele raden en knapp. */
-function rad(navn, belop, detalj, onEndre, onSlett) {
-  const tekster = [el("span", { className: "navn" }, navn), el("span", { className: "belop" }, belop),
+/** Én post i en liste. Med `onEndre` er hele raden en knapp. `kategori` gir ikon når navnet ikke gjør det. */
+function rad(navn, belop, { detalj, kategori, onEndre, onSlett } = {}) {
+  const tekster = [kule(...utseende(navn, kategori)), el("span", { className: "navn" }, navn), el("span", { className: "belop" }, belop),
     detalj && el("span", { className: "detalj" }, detalj)];
   return el("li", {},
     onEndre ? knapp(tekster, onEndre, { className: "rad", "aria-label": `Endre ${navn}, ${belop}` })
       : el("div", { className: "rad" }, tekster),
-    onSlett && knapp("Slett", onSlett, { className: "slett", "aria-label": `Slett ${navn}` }));
+    onSlett && knapp(ikon("slett"), onSlett, { className: "slett", "aria-label": `Slett ${navn}` }));
 }
 
 const seksjon = (tittel, ny, rader, tomTekst) => el("section", {},
@@ -284,7 +285,7 @@ function tegnOversikt() {
     o.kategorier.length > 0 && seksjon("Brukt per kategori", null,
       o.kategorier.map(([navn, ore]) => rad(navn ?? "Uten kategori", kr(ore)))),
     erNaa() && seksjon(`Forfall neste ${FORFALL_DAGER} dager`, null,
-      forfall.map((f) => rad(f.navn, kr(f.belop_ore), kortDato(f.dato))), "Ingenting forfaller."),
+      forfall.map((f) => rad(f.navn, kr(f.belop_ore), { detalj: kortDato(f.dato) })), "Ingenting forfaller."),
   ];
 }
 
@@ -294,8 +295,10 @@ function tegnUtgifter() {
     ...maanedsvalg(o), nyUtgift(),
     seksjon(`Brukt ${kr(o.brukt)}`, null, o.utgifter.map((u) => {
       const navn = u.notat ?? u.kategori ?? "Utgift";
-      return rad(navn, kr(u.belop_ore), detaljer(kortDato(u.dato), u.notat && u.kategori),
-        () => redigerUtgift(u), () => fjern("utgifter", u, navn));
+      return rad(navn, kr(u.belop_ore), {
+        detalj: detaljer(kortDato(u.dato), u.notat && u.kategori), kategori: u.kategori,
+        onEndre: () => redigerUtgift(u), onSlett: () => fjern("utgifter", u, navn),
+      });
     }), "Ingen utgifter ført i denne perioden."),
   ];
 }
@@ -308,19 +311,23 @@ function tegnFaste() {
   const vanlig = (ore, standard) => ore !== standard && `vanligvis ${kr(standard)}`;
   return [
     ...maanedsvalg(o),
-    seksjon("Lønn", null, [rad("Etter skatt", kr(o.lonn),
-      detaljer(utbetales && `utbetales ${kortDato(utbetales)}`), redigerLonn)]),
+    seksjon("Lønn", null, [rad("Etter skatt", kr(o.lonn), {
+      detalj: detaljer(utbetales && `utbetales ${kortDato(utbetales)}`), kategori: "lønn", onEndre: redigerLonn,
+    })]),
     seksjon("Faste utgifter", () => redigerFast(), [...data.faste].sort((a, b) => a.dag - b.dag).map((u) => {
       const ore = regn.fastForPeriode(u, nokkel);
-      return rad(u.navn, kr(ore), detaljer(`den ${u.dag}.`, vanlig(ore, u.belop_ore), u.kategori),
-        () => redigerFast(u), () => fjern("faste", u, u.navn));
+      return rad(u.navn, kr(ore), {
+        detalj: detaljer(`den ${u.dag}.`, vanlig(ore, u.belop_ore), u.kategori), kategori: u.kategori,
+        onEndre: () => redigerFast(u), onSlett: () => fjern("faste", u, u.navn),
+      });
     }), "Ingen faste utgifter ennå."),
     seksjon("Abonnementer", () => redigerAbonnement(), [...data.abonnementer]
       .sort((a, b) => a.navn.localeCompare(b.navn, "nb")).map((a) => {
         const type = INTERVALL.find(([i]) => i === a.intervall)[1].toLowerCase();
-        return rad(a.navn, kr(regn.abonnementForPeriode(a, aar, maaned, data.lonningsdag)),
-          detaljer(a.intervall === "mnd" ? type : `${kr(a.belop_ore)} ${type}`, a.kategori),
-          () => redigerAbonnement(a), () => fjern("abonnementer", a, a.navn));
+        return rad(a.navn, kr(regn.abonnementForPeriode(a, aar, maaned, data.lonningsdag)), {
+          detalj: detaljer(a.intervall === "mnd" ? type : `${kr(a.belop_ore)} ${type}`, a.kategori), kategori: a.kategori,
+          onEndre: () => redigerAbonnement(a), onSlett: () => fjern("abonnementer", a, a.navn),
+        });
       }), "Ingen abonnementer ennå."),
   ];
 }
@@ -385,7 +392,7 @@ function tegn() {
   }
 }
 
-meny.append(...SIDER.map((s) => el("a", { href: `#${s.id}` }, s.navn)));
+meny.append(...SIDER.map((s) => el("a", { href: `#${s.id}` }, ikon(s.ikon), s.navn)));
 addEventListener("hashchange", () => {
   if (!data) return;
   tegn();

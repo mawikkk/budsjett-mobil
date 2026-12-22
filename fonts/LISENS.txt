@@ -1,0 +1,6 @@
+# Fonter
+
+- Cormorant Garamond – Christian Thalmann, SIL Open Font License 1.1
+- Inter – Rasmus Andersson, SIL Open Font License 1.1
+
+Woff2 (latin-subset) fra Fontsource. Ligger lokalt fordi appen skal virke uten nett.
