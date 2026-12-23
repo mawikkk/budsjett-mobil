@@ -1,17 +1,37 @@
 // All lagring på telefonen (IndexedDB). Ingenting sendes noe sted.
 
+import { skillUtSparing } from "./regn.js";
+
 const NAVN = "budsjett-mobil"; // andre sider på samme github.io-adresse deler lagringsplass
-const LISTER = ["faste", "abonnementer", "utgifter"];
+const LISTER = ["faste", "abonnementer", "sparing", "utgifter"];
 const ALLE = [...LISTER, "innstillinger"];
 
 let base;
 
+/** Versjon 1 hadde sparingen blant de faste utgiftene. Skjer i samme transaksjon som oppgraderingen. */
+function flyttSparing(faste, sparing) {
+  const alle = faste.getAll();
+  alle.onsuccess = () => {
+    for (const u of alle.result) {
+      const [pott] = skillUtSparing([u]).sparing;
+      if (!pott) continue;
+      sparing.put({ id: u.id, ...pott });
+      faste.delete(u.id);
+    }
+  };
+}
+
 function aapne() {
   base ??= new Promise((ok, feil) => {
-    const f = indexedDB.open(NAVN, 1);
-    f.onupgradeneeded = () => {
-      for (const liste of LISTER) f.result.createObjectStore(liste, { keyPath: "id" });
-      f.result.createObjectStore("innstillinger", { keyPath: "navn" });
+    const f = indexedDB.open(NAVN, 2);
+    f.onupgradeneeded = (e) => {
+      const lag = (navn, keyPath) => f.result.createObjectStore(navn, { keyPath });
+      if (e.oldVersion < 1) {
+        for (const liste of LISTER) lag(liste, "id");
+        lag("innstillinger", "navn");
+      } else {
+        flyttSparing(f.transaction.objectStore("faste"), lag("sparing", "id"));
+      }
     };
     f.onsuccess = () => ok(f.result);
     f.onerror = () => feil(f.error);
@@ -54,9 +74,9 @@ export const lagreInnstillinger = (verdier) =>
     for (const [navn, verdi] of Object.entries(verdier)) lager("innstillinger").put({ navn, verdi });
   });
 
-/** Erstatter lønn, faste utgifter og abonnementer. Utgifter legges til, aldri fjernes. */
+/** Erstatter lønn, faste utgifter, abonnementer og sparepotter. Utgifter legges til, aldri fjernes. */
 export const lesInn = (data) => transaksjon(ALLE, "readwrite", (lager) => {
-  for (const liste of ["faste", "abonnementer"]) {
+  for (const liste of ["faste", "abonnementer", "sparing"]) {
     lager(liste).clear();
     for (const post of data[liste]) lager(liste).put({ id: crypto.randomUUID(), ...post });
   }

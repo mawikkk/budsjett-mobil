@@ -33,6 +33,10 @@ const STREK = {
   mer: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   klokke: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   bytte: '<path d="M4 8.5h15M15 4.5l4 4-4 4M20 15.5H5M9 11.5l-4 4 4 4"/>',
+  gjenta: '<path d="M4 11a8 8 0 0 1 13.7-4.700L20 8.500M20 4v4.500h-4.500M20 13a8 8 0 0 1-13.7 4.700L4 15.500M4 20v-4.500h4.5"/>',
+  klaer: '<path d="M8.5 3.500 3 6.500l2 4 2.500-1V20.500h9V9.500l2.5 1 2-4-5.500-3a3.500 3.500 0 0 1-7 0z"/>',
+  kredittkort: '<rect x="2.5" y="5" width="19" height="14" rx="2.500"/><path d="M2.5 9.500h19M6 15h4"/>',
+  boks: '<path d="M12 3 20.5 7.500v9L12 21l-8.500-4.500v-9zM3.5 7.500 12 12l8.500-4.500M12 12v9"/>',
   hake: '<path d="M4.5 12.5 10 18 19.5 6.5"/>',
 };
 
@@ -53,23 +57,44 @@ export function kule(navn, farge) {
   return node;
 }
 
+// Standardkategoriene: eget ikon og egen farge til hver.
+const KATEGORIER = {
+  "bolig": ["hus", "faste"], "mat og dagligvarer": ["kurv", "store"], "transport": ["bil", "blaa"],
+  "abonnementer": ["gjenta", "sparing"], "forsikring": ["skjold", "igjen"],
+  "klær og personlig": ["klaer", "lilla"], "helse": ["hjerte", "rosa"], "fritid": ["sol", "gul"],
+  "gjeld": ["kredittkort", "minus"], "annet": ["boks", "graa"], "uten kategori": ["merke", "graa"],
+};
+const EGNE = ["lilla", "igjen", "store", "rosa", "blaa", "gul", "sparing", "faste"];
+
 // Rekkefølgen teller: «Mobil» må finnes før «bil».
 const NAVN = [
   [/mobil|telefon/i, "mobil", "sparing"], [/internett|bredb|wifi|nett/i, "wifi", "igjen"],
-  [/str[øo]m|energi/i, "strom", "store"], [/forsikring|buffer/i, "skjold", "blaa"],
+  [/str[øo]m|energi/i, "strom", "store"], [/forsikring|buffer/i, "skjold", "igjen"],
   [/bil|dekk|drivstoff|bensin|transport|parkering|kj[øo]r|buss|tog/i, "bil", "blaa"],
   [/bolig|husleie|leie|bsu|\bhus/i, "hus", "faste"], [/reise|ferie|\bfly|hotell|\btur/i, "fly", "igjen"],
   [/trening|sport/i, "trening", "sparing"], [/\bmat|dagligvare|restaurant/i, "kurv", "store"],
-  [/helse|lege|tann|medisin/i, "hjerte", "sparing"], [/fond|aksje|invest/i, "graf", "igjen"],
+  [/helse|lege|tann|medisin|brille|optiker/i, "hjerte", "rosa"], [/fond|aksje|invest/i, "graf", "igjen"],
   [/krypto|bitcoin/i, "mynt", "store"], [/l[åa]n(?!d)/i, "lan", "blaa"], [/spar/i, "sparing", "sparing"],
-  [/jobb|l[øo]nn|inntekt/i, "lonn", "igjen"], [/fritid|underholdning/i, "sol", "store"],
+  [/jobb|l[øo]nn|inntekt/i, "lonn", "igjen"], [/fritid|underholdning/i, "sol", "gul"],
+  [/kl[æe]r|\bsko\b|zalando/i, "klaer", "lilla"], [/kreditt|gjeld|avbetaling/i, "kredittkort", "minus"],
+  [/abonnement|spotify|netflix|musikk/i, "gjenta", "sparing"],
 ];
 
 /** [ikon, farge] for en post. Det første navnet som gir treff, bestemmer. */
 export function utseende(...navn) {
   for (const n of navn) {
+    const kategori = n && KATEGORIER[n.toLowerCase()];
+    if (kategori) return kategori;
     const treff = n && NAVN.find(([m]) => m.test(n));
     if (treff) return treff.slice(1);
   }
   return ["merke", "faste"];
+}
+
+/** Som `utseende`, men en kategori brukeren har laget selv, får en fast farge ut fra navnet. */
+export function kategoriutseende(navn) {
+  const [ikonnavn, farge] = utseende(navn);
+  if (ikonnavn !== "merke" || farge !== "faste") return [ikonnavn, farge];
+  const sum = [...navn].reduce((s, t) => s * 31 + t.codePointAt(0) & 0xffff, 7);
+  return ["merke", EGNE[sum % EGNE.length]];
 }

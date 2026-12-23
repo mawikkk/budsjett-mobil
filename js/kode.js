@@ -1,10 +1,11 @@
-// Tekstkoden for overføring: «BUD1.» + base64url av zlib-pakket JSON.
+// Tekstkoden for overføring: «BUD2.» + base64url av zlib-pakket JSON.
 // Samme format som logic/overforing.py på PC-en. zlib har sjekksum, så en kode som er
 // kuttet eller skrevet feil, avvises.
 
-import { gyldigDato } from "./regn.js";
+import { gyldigDato, skillUtSparing } from "./regn.js";
 
-export const MERKE = "BUD1.";
+export const MERKE = "BUD2.";
+const LESES = /^BUD[12]\./; // BUD1 er fra før sparingen fikk egen plass
 
 const gjennom = async (bytes, strom) =>
   new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(strom)).arrayBuffer());
@@ -27,13 +28,21 @@ function rens(d) {
   const krev = (ok) => { if (!ok) throw new Error(); };
   const liste = (v, lag) => { krev(Array.isArray(v)); return v.map(lag); };
   krev(erDag(d.lonningsdag) && erOre(d.lonn.vanlig) && erPerioder(d.lonn.perioder) && gyldigDato(d.laget));
+  const gammel = skillUtSparing(liste(d.faste, (u) => { krev(erTekst(u.navn)); return u; }));
+  const { faste, sparing } = d.sparing === undefined ? gammel : d;
+  const belop = (v) => v === null || erOre(v);
   return {
     laget: d.laget,
     lonningsdag: d.lonningsdag,
     lonn: { vanlig: d.lonn.vanlig, perioder: d.lonn.perioder },
-    faste: liste(d.faste, ({ navn, belop_ore, dag, kategori, justert }) => {
+    faste: liste(faste, ({ navn, belop_ore, dag, kategori, justert }) => {
       krev(erTekst(navn) && erOre(belop_ore) && erDag(dag) && erValgfri(kategori) && erPerioder(justert));
       return { navn, belop_ore, dag, kategori, justert };
+    }),
+    sparing: liste(sparing, ({ navn, belop_ore, justert, saldo_ore, mal_ore, saldo_dato = d.laget }) => {
+      krev(erTekst(navn) && erOre(belop_ore) && erPerioder(justert) && belop(saldo_ore) && belop(mal_ore)
+        && (saldo_ore === null) === (mal_ore === null) && (saldo_dato === null || gyldigDato(saldo_dato)));
+      return { navn, belop_ore, justert, saldo_ore, mal_ore, saldo_dato };
     }),
     abonnementer: liste(d.abonnementer, ({ navn, belop_ore, intervall, fornyelsesdato, kategori }) => {
       krev(erTekst(navn) && erOre(belop_ore) && ["mnd", "kvartal", "aar"].includes(intervall)
@@ -49,7 +58,7 @@ function rens(d) {
 
 export async function lesKode(tekst) {
   const kode = tekst.replace(/\s/g, "");
-  if (!kode.startsWith(MERKE)) throw new Error("Dette er ikke en kode fra budsjettappen.");
+  if (!LESES.test(kode)) throw new Error("Dette er ikke en kode fra budsjettappen.");
   try {
     const binaer = atob(kode.slice(MERKE.length).replaceAll("-", "+").replaceAll("_", "/"));
     const bytes = Uint8Array.from(binaer, (t) => t.charCodeAt(0));

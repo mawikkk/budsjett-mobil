@@ -78,6 +78,15 @@ export function periodeForDato(iso, lonningsdag) {
   return skiftMaaned(aar, maaned, 1);
 }
 
+/** Neste dag lønna kommer, og hvor mange dager det er til. I dag teller med. */
+export function nesteLonn(iso, lonningsdag) {
+  const [aar, maaned] = deler(iso);
+  // Lønna for måneden før kan være flyttet inn i denne av en helg.
+  const dato = [-1, 0, 1].map((n) => lonningsdato(...skiftMaaned(aar, maaned, n), lonningsdag))
+    .find((d) => d >= iso);
+  return { dato, dager: Math.round((Date.parse(dato) - Date.parse(iso)) / DAG_MS) };
+}
+
 // ---- Beløp per periode ---------------------------------------------------- //
 
 /** Beløpet for en periode: justert for akkurat den, ellers det vanlige. */
@@ -98,9 +107,25 @@ export function abonnementForPeriode(a, aar, maaned, lonningsdag) {
   return (startAar - aar) * 12 + startMaaned - maaned >= n ? 0 : delt(a.belop_ore, n);
 }
 
+const SPAREMERKE = "Sparing: ";
+
+/** Eldre koder og data hadde sparingen blant de faste utgiftene. Saldo og mål er ikke kjent der. */
+export function skillUtSparing(faste) {
+  const erSparing = (u) => u.navn.startsWith(SPAREMERKE) && u.navn.length > SPAREMERKE.length;
+  return {
+    faste: faste.filter((u) => !erSparing(u)),
+    sparing: faste.filter(erSparing).map(({ navn, belop_ore, justert }) => ({
+      navn: navn.slice(SPAREMERKE.length), belop_ore, justert, saldo_ore: null, mal_ore: null, saldo_dato: null,
+    })),
+  };
+}
+
+/** Andelen av målet som er spart, fra 0 til 1. */
+export const fremdrift = (p) => (p.mal_ore <= 0 ? 1 : Math.min(p.saldo_ore / p.mal_ore, 1));
+
 const sum = (liste, belop) => liste.reduce((s, x) => s + belop(x), 0);
 
-/** Månedsoversikten. `data` er { lonningsdag, lonn, faste, abonnementer, utgifter }. */
+/** Månedsoversikten. `data` er { lonningsdag, lonn, faste, abonnementer, sparing, utgifter }. */
 export function oversikt(data, aar, maaned) {
   const nokkel = periodenokkel(aar, maaned);
   const [fra, til] = periode(aar, maaned, data.lonningsdag);
@@ -110,16 +135,36 @@ export function oversikt(data, aar, maaned) {
   const faste = sum(data.faste, (u) => fastForPeriode(u, nokkel));
   const abonnementer = sum(data.abonnementer,
     (a) => abonnementForPeriode(a, aar, maaned, data.lonningsdag));
+  const sparing = sum(data.sparing, (p) => fastForPeriode(p, nokkel));
   const brukt = sum(utgifter, (u) => u.belop_ore);
   const perKategori = new Map();
   for (const u of utgifter) {
     perKategori.set(u.kategori, (perKategori.get(u.kategori) ?? 0) + u.belop_ore);
   }
   return {
-    fra, til, utgifter, lonn, faste, abonnementer, brukt,
-    igjen: lonn - faste - abonnementer - brukt,
+    fra, til, utgifter, lonn, faste, abonnementer, sparing, brukt,
+    igjen: lonn - faste - abonnementer - sparing - brukt,
     kategorier: [...perKategori].sort((a, b) => b[1] - a[1]),
   };
+}
+
+/** Utgiftene på tvers av perioder, nyeste periode først: { aar, maaned, sum, utgifter }[]. */
+export function utgifterPerPeriode(data, antall) {
+  const grupper = new Map();
+  const sortert = [...data.utgifter].sort((a, b) => b.dato.localeCompare(a.dato));
+  for (const u of sortert) {
+    const [aar, maaned] = periodeForDato(u.dato, data.lonningsdag);
+    const nokkel = periodenokkel(aar, maaned);
+    // En påbegynt periode tas med i sin helhet, så summen alltid stemmer.
+    if (!grupper.has(nokkel)) {
+      if ([...grupper.values()].reduce((n, g) => n + g.utgifter.length, 0) >= antall) break;
+      grupper.set(nokkel, { aar, maaned, sum: 0, utgifter: [] });
+    }
+    const g = grupper.get(nokkel);
+    g.sum += u.belop_ore;
+    g.utgifter.push(u);
+  }
+  return [...grupper.values()];
 }
 
 /** Trekk fra og med `fra` til og med `til`, sortert på dato. Trekk på 0 kr utelates. */

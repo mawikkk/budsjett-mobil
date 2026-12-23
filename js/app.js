@@ -2,7 +2,7 @@
 
 import { bekreft, skjemadialog } from "./dialog.js";
 import { el, kortDato, langDato, maanedsnavn } from "./dom.js";
-import { ikon, kule, utseende } from "./ikoner.js";
+import { ikon, kategoriutseende, kule, utseende } from "./ikoner.js";
 import { lagKode, lesKode } from "./kode.js";
 import * as lager from "./lager.js";
 import * as regn from "./regn.js";
@@ -18,10 +18,12 @@ const KATEGORIER = ["Bolig", "Mat og dagligvarer", "Transport", "Abonnementer", 
   "Klær og personlig", "Helse", "Fritid", "Gjeld", "Annet"];
 const INTERVALL = [["mnd", "Månedlig"], ["kvartal", "Kvartalsvis"], ["aar", "Årlig"]];
 const FORFALL_DAGER = 14;
+const SISTE_UTGIFTER = 30;
 
 const innhold = document.getElementById("innhold");
 const meny = document.getElementById("meny");
 let data;
+let visAlle = false; // alle utgiftene, ikke bare de siste
 let valgt = null; // [år, måned], eller null for inneværende periode
 
 function idag() {
@@ -111,7 +113,9 @@ const valgfrittBelop = (v) => (v ? regn.tilOre(v) : null);
 
 function redigerUtgift(u) {
   const [fra, til] = regn.periode(...aktivPeriode(), data.lonningsdag);
-  const standard = fra <= idag() && idag() <= til ? idag() : fra;
+  // Utgifter-fanen har ingen valgt måned, så der er det alltid dagen i dag.
+  const iMaaneden = aktivSide().id !== "oversikt" || (fra <= idag() && idag() <= til);
+  const standard = iMaaneden ? idag() : fra;
   return rediger({
     tittel: u ? "Endre utgift" : "Ny utgift",
     felter: [BELOP, { navn: "notat", etikett: "Hva", valgfri: true }, kategorifelt(),
@@ -188,9 +192,9 @@ async function lesInn(kode) {
   const finnes = data.faste.length + data.abonnementer.length > 0 || data.lonn.vanlig > 0;
   const gjort = await bekreft({
     tittel: "Lese inn koden?",
-    tekst: `Laget ${langDato(ny.laget)}: lønn, ${ny.faste.length} faste utgifter og ${ny.abonnementer.length} abonnementer`
+    tekst: `Laget ${langDato(ny.laget)}: lønn, ${ny.faste.length} faste utgifter, ${ny.abonnementer.length} abonnementer og ${ny.sparing.length} sparepotter`
       + (ny.utgifter.length ? `, og ${ny.utgifter.length} førte utgifter.` : ".")
-      + (finnes ? " Lønn, faste utgifter og abonnementer på telefonen erstattes." : "")
+      + (finnes ? " Lønn, faste utgifter, abonnementer og sparepotter på telefonen erstattes." : "")
       + " Utgiftene du har ført på telefonen, beholdes.",
     knapp: "Les inn",
     utfor: () => lager.lesInn(ny),
@@ -233,26 +237,52 @@ function bytt(delta) {
 const maanedsvalg = (o) => [
   el("div", { className: "maanedsvalg" },
     knapp("‹", () => bytt(-1), { "aria-label": "Forrige måned" }),
-    el("h1", { "aria-live": "polite" }, maanedsnavn(...aktivPeriode())),
+    el("div", { className: "maaned" },
+      el("h1", { "aria-live": "polite" }, maanedsnavn(...aktivPeriode())),
+      el("span", { className: "dempet" }, `${kortDato(o.fra)} – ${kortDato(o.til)}`)),
     knapp("›", () => bytt(1), { "aria-label": "Neste måned" })),
-  el("p", { className: "periode" }, `${kortDato(o.fra)} – ${kortDato(o.til)}`,
-    !erNaa() && knapp("Til nå", () => { valgt = null; tegn(); }, { className: "lenke" })),
+  !erNaa() && knapp("Til nå", () => { valgt = null; tegn(); }, { className: "lenke tilnaa" }),
 ];
 
-const nyUtgift = () => knapp("Ny utgift", () => redigerUtgift(), { className: "hoved bred" });
+const nyUtgift = () => knapp(ikon("pluss"), () => redigerUtgift(), { className: "hoved flytende", "aria-label": "Ny utgift" });
 
-/** Én post i en liste. Med `onEndre` er hele raden en knapp. `kategori` gir ikon når navnet ikke gjør det. */
-function rad(navn, belop, { detalj, kategori, onEndre, onSlett } = {}) {
-  const tekster = [kule(...utseende(navn, kategori)), el("span", { className: "navn" }, navn), el("span", { className: "belop" }, belop),
-    detalj && el("span", { className: "detalj" }, detalj)];
-  return el("li", {},
-    onEndre ? knapp(tekster, onEndre, { className: "rad", "aria-label": `Endre ${navn}, ${belop}` })
-      : el("div", { className: "rad" }, tekster),
-    onSlett && knapp(ikon("slett"), onSlett, { className: "slett", "aria-label": `Slett ${navn}` }));
+/** «Lønn om 5 dager, mandag 28. desember». */
+function nedtelling() {
+  if (!data.lonn.vanlig && !Object.keys(data.lonn.perioder).length) return null;
+  const { dato: naar, dager } = regn.nesteLonn(idag(), data.lonningsdag);
+  const dagen = new Date(`${naar}T00:00`).toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" });
+  return el("p", { className: "nedtelling" }, kule("lonn", "igjen"), el("span", {},
+    el("b", {}, dager === 0 ? "Lønn i dag" : dager === 1 ? "Lønn i morgen" : `Lønn om ${dager} dager`), `, ${dagen}`));
 }
 
-const seksjon = (tittel, ny, rader, tomTekst) => el("section", {},
-  el("div", { className: "seksjonstopp" }, el("h2", {}, tittel),
+/** Én post i en liste. Med `onEndre` er hele raden en knapp. `kategori` gir ikon når navnet ikke gjør det.
+ * Med `onSlett` ligger «Slett» til høyre for raden og kommer fram når den sveipes mot venstre. */
+function rad(navn, belop, { detalj, kategori, onEndre, onSlett, andel, utseende: valgtUtseende } = {}) {
+  const tekster = [kule(...(valgtUtseende ?? utseende(navn, kategori))), el("span", { className: "navn" }, navn), el("span", { className: "belop" }, belop),
+    detalj && el("span", { className: "detalj" }, detalj),
+    andel !== undefined && el("progress", { max: 1, value: andel, "aria-label": `Fremdrift for ${navn}` })];
+  const linje = el("li", { className: onSlett ? "sveip" : "" },
+    onEndre ? knapp(tekster, onEndre, { className: "rad", "aria-label": `Endre ${navn}, ${belop}` })
+      : el("div", { className: "rad" }, tekster),
+    onSlett && knapp("Slett", async () => {
+      await onSlett();
+      linje.scrollTo({ left: 0, behavior: "smooth" }); // avbrutt: lukk raden igjen
+    }, { className: "slett", "aria-label": `Slett ${navn}` }));
+  return linje;
+}
+
+const sveiphjelp = () => el("p", { className: "hjelp sveiphjelp" }, "Trykk på en rad for å endre den, eller sveip mot venstre for å slette.");
+
+const pottrad = (p) => rad(p.navn, kr(p.saldo_ore), {
+  utseende: potteutseende(p),
+  detalj: p.mal_ore ? detaljer(`av ${kr(p.mal_ore)}`, `${Math.round(regn.fremdrift(p) * 100)} %`) : "uten mål",
+  andel: p.mal_ore ? regn.fremdrift(p) : undefined,
+});
+/** Potter uten treff på navnet får sparefargen, som på PC-en. */
+const potteutseende = (p) => utseende(p.navn, "sparing");
+
+const seksjon = (tittel, ny, rader, tomTekst, side) => el("section", {},
+  el("div", { className: "seksjonstopp" }, el("h2", {}, tittel), side && el("span", { className: "dempet side" }, side),
     ny && knapp("Legg til", ny, { "aria-label": `Legg til i ${tittel.toLowerCase()}` })),
   rader.length ? el("ul", { className: "liste" }, rader) : tom(tomTekst));
 
@@ -262,9 +292,12 @@ function tegnOversikt() {
   const o = regn.oversikt(data, ...aktivPeriode());
   const tomt = !data.lonn.vanlig && !Object.keys(data.lonn.perioder).length && !data.faste.length;
   const sum = (navn, ore) => el("div", {}, el("dt", {}, navn), el("dd", {}, kr(ore)));
-  const tilUtgifter = o.lonn - o.faste - o.abonnementer;
+  const tilUtgifter = o.lonn - o.faste - o.abonnementer - o.sparing;
   const forfall = regn.kommendeForfall(data, idag(), regn.plussDager(idag(), FORFALL_DAGER));
+  const potter = data.sparing.filter((p) => p.saldo_ore !== null);
+  const hentet = potter.find((p) => p.saldo_dato)?.saldo_dato;
   return [
+    nedtelling(),
     ...maanedsvalg(o),
     tomt ? el("div", { className: "start" },
       el("p", {}, "Legg inn lønna først, eller hent den fra PC-en sammen med faste utgifter og abonnementer."),
@@ -279,27 +312,33 @@ function tegnOversikt() {
           "aria-label": "Brukt av det som er igjen etter faste utgifter",
         }),
         tilUtgifter > 0 && el("p", {}, `${kr(o.brukt)} brukt av ${kr(tilUtgifter)}`)),
-    nyUtgift(),
     el("dl", { className: "summer" }, sum("Lønn", o.lonn), sum("Brukt", o.brukt),
-      sum("Faste utgifter", o.faste), sum("Abonnementer", o.abonnementer)),
+      sum("Faste utgifter", o.faste), sum("Abonnementer", o.abonnementer), sum("Sparing", o.sparing)),
     o.kategorier.length > 0 && seksjon("Brukt per kategori", null,
-      o.kategorier.map(([navn, ore]) => rad(navn ?? "Uten kategori", kr(ore)))),
+      o.kategorier.map(([navn, ore]) => rad(navn ?? "Uten kategori", kr(ore), { utseende: kategoriutseende(navn ?? "Uten kategori") }))),
+    potter.length > 0 && seksjon("Sparepotter", null, potter.map(pottrad), "", hentet && `saldo per ${kortDato(hentet)}`),
     erNaa() && seksjon(`Forfall neste ${FORFALL_DAGER} dager`, null,
       forfall.map((f) => rad(f.navn, kr(f.belop_ore), { detalj: kortDato(f.dato) })), "Ingenting forfaller."),
+    nyUtgift(),
   ];
 }
 
 function tegnUtgifter() {
-  const o = regn.oversikt(data, ...aktivPeriode());
+  const grupper = regn.utgifterPerPeriode(data, visAlle ? Infinity : SISTE_UTGIFTER);
+  const vist = grupper.reduce((n, g) => n + g.utgifter.length, 0);
   return [
-    ...maanedsvalg(o), nyUtgift(),
-    seksjon(`Brukt ${kr(o.brukt)}`, null, o.utgifter.map((u) => {
+    el("h1", {}, "Utgifter"),
+    !vist && el("section", {}, tom("Ingen utgifter ført på telefonen ennå. Trykk på + for å føre den første. Utgifter du fører på PC-en, vises ikke her.")),
+    ...grupper.map((g) => seksjon(maanedsnavn(g.aar, g.maaned), null, g.utgifter.map((u) => {
       const navn = u.notat ?? u.kategori ?? "Utgift";
       return rad(navn, kr(u.belop_ore), {
         detalj: detaljer(kortDato(u.dato), u.notat && u.kategori), kategori: u.kategori,
         onEndre: () => redigerUtgift(u), onSlett: () => fjern("utgifter", u, navn),
       });
-    }), "Ingen utgifter ført i denne perioden."),
+    }), "", kr(g.sum))),
+    vist > 0 && sveiphjelp(),
+    vist < data.utgifter.length && knapp("Vis alle", () => { visAlle = true; tegn(); }),
+    nyUtgift(),
   ];
 }
 
@@ -308,7 +347,7 @@ function tegnFaste() {
   const nokkel = regn.periodenokkel(aar, maaned);
   const o = regn.oversikt(data, aar, maaned);
   const utbetales = data.lonningsdag > 1 ? o.fra : null; // lønna kommer når perioden starter
-  const vanlig = (ore, standard) => ore !== standard && `vanligvis ${kr(standard)}`;
+  const vanlig = (ore, standard) => ore !== standard && standard > 0 && `vanligvis ${kr(standard)}`;
   return [
     ...maanedsvalg(o),
     seksjon("Lønn", null, [rad("Etter skatt", kr(o.lonn), {
@@ -329,6 +368,13 @@ function tegnFaste() {
           onEndre: () => redigerAbonnement(a), onSlett: () => fjern("abonnementer", a, a.navn),
         });
       }), "Ingen abonnementer ennå."),
+    seksjon("Sparing", null, data.sparing.map((p) => {
+      const ore = regn.fastForPeriode(p, nokkel);
+      return rad(p.navn, kr(ore), { detalj: vanlig(ore, p.belop_ore), utseende: potteutseende(p) });
+    }), "Ingen sparing ennå. Den hentes fra PC-en.", data.sparing.length > 0 && kr(o.sparing)),
+    data.sparing.some((p) => p.saldo_ore === null)
+      && el("p", { className: "hjelp sveiphjelp" }, "Hent en ny kode fra PC-en for å se saldo og mål i pottene."),
+    data.faste.length + data.abonnementer.length > 0 && sveiphjelp(),
   ];
 }
 
@@ -368,7 +414,7 @@ function tegnInnstillinger() {
     el("section", {}, el("h2", {}, "Slett"),
       el("div", { className: "knapperad" }, knapp("Slett alt på telefonen", prov(async () => {
         if (await bekreft({
-          tittel: "Slette alt?", tekst: "Lønn, faste utgifter, abonnementer og alle førte utgifter slettes fra telefonen. Dette kan ikke angres.",
+          tittel: "Slette alt?", tekst: "Lønn, faste utgifter, abonnementer, sparepotter og alle førte utgifter slettes fra telefonen. Dette kan ikke angres.",
           knapp: "Slett alt", utfor: lager.slettAlt,
         })) await last();
       }), { className: "fare" }))),
