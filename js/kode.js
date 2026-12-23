@@ -31,9 +31,12 @@ function rens(d) {
   const gammel = skillUtSparing(liste(d.faste, (u) => { krev(erTekst(u.navn)); return u; }));
   const { faste, sparing } = d.sparing === undefined ? gammel : d;
   const belop = (v) => v === null || erOre(v);
+  const navngiving = d.navngiving ?? "utbetales";
+  krev(["utbetales", "brukes"].includes(navngiving));
   return {
     laget: d.laget,
     lonningsdag: d.lonningsdag,
+    navngiving,
     lonn: { vanlig: d.lonn.vanlig, perioder: d.lonn.perioder },
     faste: liste(faste, ({ navn, belop_ore, dag, kategori, justert }) => {
       krev(erTekst(navn) && erOre(belop_ore) && erDag(dag) && erValgfri(kategori) && erPerioder(justert));

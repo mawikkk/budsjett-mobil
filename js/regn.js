@@ -22,6 +22,10 @@ export function skiftMaaned(aar, maaned, delta) {
   return [Math.floor(total / 12), (total % 12) + 1];
 }
 
+/** Måneden perioden er oppkalt etter: den lønna utbetales i, eller den lønna brukes i. */
+export const navnemaaned = (aar, maaned, { lonningsdag, navngiving }) =>
+  (navngiving === "brukes" || lonningsdag <= 1 ? [aar, maaned] : skiftMaaned(aar, maaned, -1));
+
 /** Dager måneden ikke har, klemmes til den siste. */
 export function dagIMaaned(aar, maaned, dag) {
   const siste = new Date(Date.UTC(aar, maaned, 0)).getUTCDate();

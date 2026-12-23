@@ -63,6 +63,7 @@ export async function lesAlt() {
     s.innstillinger.result.find((i) => i.navn === navn)?.verdi ?? standard;
   return {
     lonningsdag: innstilling("lonningsdag", 1),
+    navngiving: innstilling("navngiving", "utbetales"),
     lonn: innstilling("lonn", { vanlig: 0, perioder: {} }),
     ...Object.fromEntries(LISTER.map((navn) => [navn, s[navn].result])),
   };
@@ -88,6 +89,7 @@ export const lesInn = (data) => transaksjon(ALLE, "readwrite", (lager) => {
   for (const u of data.utgifter) lager("utgifter").put(u); // samme id gir ingen dobbeltføring
   lager("innstillinger").put({ navn: "lonn", verdi: data.lonn });
   lager("innstillinger").put({ navn: "lonningsdag", verdi: data.lonningsdag });
+  lager("innstillinger").put({ navn: "navngiving", verdi: data.navngiving });
 });
 
 export const slettAlt = () =>

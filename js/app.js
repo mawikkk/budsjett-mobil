@@ -83,7 +83,10 @@ async function fjern(liste, post, navn) {
 
 const NAVN = { navn: "navn", etikett: "Navn" };
 const BELOP = { navn: "belop", etikett: "Beløp", type: "tall" };
-const maanedstekst = () => maanedsnavn(...aktivPeriode()).toLowerCase();
+const periodenavn = (aar, maaned) => maanedsnavn(...regn.navnemaaned(aar, maaned, data));
+const datospenn = ([fra, til]) => `${kortDato(fra)} – ${kortDato(til)}`;
+const maanedstekst = () =>
+  `${periodenavn(...aktivPeriode()).toLowerCase()} (${datospenn(regn.periode(...aktivPeriode(), data.lonningsdag))})`;
 const periodefelt = (hjelp) => ({
   navn: "periode", etikett: `Beløp bare i ${maanedstekst()}`, type: "tall", valgfri: true, hjelp,
 });
@@ -238,8 +241,8 @@ const maanedsvalg = (o) => [
   el("div", { className: "maanedsvalg" },
     knapp("‹", () => bytt(-1), { "aria-label": "Forrige måned" }),
     el("div", { className: "maaned" },
-      el("h1", { "aria-live": "polite" }, maanedsnavn(...aktivPeriode())),
-      el("span", { className: "dempet" }, `${kortDato(o.fra)} – ${kortDato(o.til)}`)),
+      el("h1", { "aria-live": "polite" }, periodenavn(...aktivPeriode())),
+      el("span", { className: "dempet" }, datospenn([o.fra, o.til]))),
     knapp("›", () => bytt(1), { "aria-label": "Neste måned" })),
   !erNaa() && knapp("Til nå", () => { valgt = null; tegn(); }, { className: "lenke tilnaa" }),
 ];
@@ -335,13 +338,13 @@ function tegnUtgifter() {
   return [
     el("h1", {}, "Utgifter"),
     !vist && el("section", {}, tom("Ingen utgifter ført på telefonen ennå. Trykk på + for å føre den første. Større utgifter fra PC-en står på Oversikt.")),
-    ...grupper.map((g) => seksjon(maanedsnavn(g.aar, g.maaned), null, g.utgifter.map((u) => {
+    ...grupper.map((g) => seksjon(periodenavn(g.aar, g.maaned), null, g.utgifter.map((u) => {
       const navn = utgiftsnavn(u);
       return rad(navn, kr(u.belop_ore), {
         detalj: utgiftsdetalj(u), kategori: u.kategori,
         onEndre: () => redigerUtgift(u), onSlett: () => fjern("utgifter", u, navn),
       });
-    }), "", kr(g.sum))),
+    }), "", `${datospenn(regn.periode(g.aar, g.maaned, data.lonningsdag))} · ${kr(g.sum)}`)),
     vist > 0 && sveiphjelp(),
     vist > 0 && el("p", { className: "hjelp sveiphjelp" }, "Her står det du har ført på telefonen. Større utgifter fra PC-en står på Oversikt."),
     vist < data.utgifter.length && knapp("Vis alle", () => { visAlle = true; tegn(); }),
