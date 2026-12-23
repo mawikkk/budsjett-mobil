@@ -125,25 +125,28 @@ export const fremdrift = (p) => (p.mal_ore <= 0 ? 1 : Math.min(p.saldo_ore / p.m
 
 const sum = (liste, belop) => liste.reduce((s, x) => s + belop(x), 0);
 
-/** Månedsoversikten. `data` er { lonningsdag, lonn, faste, abonnementer, sparing, utgifter }. */
+/** Månedsoversikten. `data` er { lonningsdag, lonn, faste, abonnementer, sparing, store, utgifter }.
+ * `store` er større utgifter fra PC-en; `brukt` og `utgifter` er bare det som er ført på telefonen. */
 export function oversikt(data, aar, maaned) {
   const nokkel = periodenokkel(aar, maaned);
   const [fra, til] = periode(aar, maaned, data.lonningsdag);
-  const utgifter = data.utgifter.filter((u) => fra <= u.dato && u.dato <= til)
+  const iPerioden = (liste) => liste.filter((u) => fra <= u.dato && u.dato <= til)
     .sort((a, b) => b.dato.localeCompare(a.dato));
+  const utgifter = iPerioden(data.utgifter), storePoster = iPerioden(data.store);
   const lonn = lonnForPeriode(data.lonn, nokkel);
   const faste = sum(data.faste, (u) => fastForPeriode(u, nokkel));
   const abonnementer = sum(data.abonnementer,
     (a) => abonnementForPeriode(a, aar, maaned, data.lonningsdag));
   const sparing = sum(data.sparing, (p) => fastForPeriode(p, nokkel));
+  const store = sum(storePoster, (u) => u.belop_ore);
   const brukt = sum(utgifter, (u) => u.belop_ore);
   const perKategori = new Map();
   for (const u of utgifter) {
     perKategori.set(u.kategori, (perKategori.get(u.kategori) ?? 0) + u.belop_ore);
   }
   return {
-    fra, til, utgifter, lonn, faste, abonnementer, sparing, brukt,
-    igjen: lonn - faste - abonnementer - sparing - brukt,
+    fra, til, utgifter, lonn, faste, abonnementer, sparing, store, storePoster, brukt,
+    igjen: lonn - faste - abonnementer - sparing - store - brukt,
     kategorier: [...perKategori].sort((a, b) => b[1] - a[1]),
   };
 }

@@ -1,11 +1,11 @@
-// Tekstkoden for overføring: «BUD2.» + base64url av zlib-pakket JSON.
+// Tekstkoden for overføring: «BUD3.» + base64url av zlib-pakket JSON.
 // Samme format som logic/overforing.py på PC-en. zlib har sjekksum, så en kode som er
 // kuttet eller skrevet feil, avvises.
 
 import { gyldigDato, skillUtSparing } from "./regn.js";
 
-export const MERKE = "BUD2.";
-const LESES = /^BUD[12]\./; // BUD1 er fra før sparingen fikk egen plass
+export const MERKE = "BUD3.";
+const LESES = /^BUD[123]\./; // BUD1 er fra før sparingen fikk egen plass, BUD2 fra før større utgifter kom med
 
 const gjennom = async (bytes, strom) =>
   new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(strom)).arrayBuffer());
@@ -48,6 +48,10 @@ function rens(d) {
       krev(erTekst(navn) && erOre(belop_ore) && ["mnd", "kvartal", "aar"].includes(intervall)
         && gyldigDato(fornyelsesdato) && erValgfri(kategori));
       return { navn, belop_ore, intervall, fornyelsesdato, kategori };
+    }),
+    store: liste(d.store ?? [], ({ dato, belop_ore, notat, kategori }) => {
+      krev(gyldigDato(dato) && erOre(belop_ore) && erValgfri(notat) && erValgfri(kategori));
+      return { dato, belop_ore, notat, kategori };
     }),
     utgifter: liste(d.utgifter, ({ id, dato, belop_ore, notat, kategori }) => {
       krev(erTekst(id) && gyldigDato(dato) && erOre(belop_ore) && erValgfri(notat) && erValgfri(kategori));

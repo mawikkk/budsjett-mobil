@@ -192,9 +192,9 @@ async function lesInn(kode) {
   const finnes = data.faste.length + data.abonnementer.length > 0 || data.lonn.vanlig > 0;
   const gjort = await bekreft({
     tittel: "Lese inn koden?",
-    tekst: `Laget ${langDato(ny.laget)}: lønn, ${ny.faste.length} faste utgifter, ${ny.abonnementer.length} abonnementer og ${ny.sparing.length} sparepotter`
+    tekst: `Laget ${langDato(ny.laget)}: lønn, ${ny.faste.length} faste utgifter, ${ny.abonnementer.length} abonnementer, ${ny.sparing.length} sparepotter og ${ny.store.length} større utgifter`
       + (ny.utgifter.length ? `, og ${ny.utgifter.length} førte utgifter.` : ".")
-      + (finnes ? " Lønn, faste utgifter, abonnementer og sparepotter på telefonen erstattes." : "")
+      + (finnes ? " Alt som er hentet fra PC-en før, og endringer i lønn, faste utgifter og abonnementer på telefonen, erstattes." : "")
       + " Utgiftene du har ført på telefonen, beholdes.",
     knapp: "Les inn",
     utfor: () => lager.lesInn(ny),
@@ -288,11 +288,14 @@ const seksjon = (tittel, ny, rader, tomTekst, side) => el("section", {},
 
 const detaljer = (...d) => d.filter(Boolean).join(" · ");
 
+const utgiftsnavn = (u) => u.notat ?? u.kategori ?? "Utgift";
+const utgiftsdetalj = (u) => detaljer(kortDato(u.dato), u.notat && u.kategori);
+
 function tegnOversikt() {
   const o = regn.oversikt(data, ...aktivPeriode());
   const tomt = !data.lonn.vanlig && !Object.keys(data.lonn.perioder).length && !data.faste.length;
   const sum = (navn, ore) => el("div", {}, el("dt", {}, navn), el("dd", {}, kr(ore)));
-  const tilUtgifter = o.lonn - o.faste - o.abonnementer - o.sparing;
+  const tilUtgifter = o.lonn - o.faste - o.abonnementer - o.sparing - o.store;
   const forfall = regn.kommendeForfall(data, idag(), regn.plussDager(idag(), FORFALL_DAGER));
   const potter = data.sparing.filter((p) => p.saldo_ore !== null);
   const hentet = potter.find((p) => p.saldo_dato)?.saldo_dato;
@@ -313,7 +316,10 @@ function tegnOversikt() {
         }),
         tilUtgifter > 0 && el("p", {}, `${kr(o.brukt)} brukt av ${kr(tilUtgifter)}`)),
     el("dl", { className: "summer" }, sum("Lønn", o.lonn), sum("Brukt", o.brukt),
-      sum("Faste utgifter", o.faste), sum("Abonnementer", o.abonnementer), sum("Sparing", o.sparing)),
+      sum("Faste utgifter", o.faste), sum("Abonnementer", o.abonnementer), sum("Sparing", o.sparing),
+      sum("Større utgifter", o.store)),
+    o.storePoster.length > 0 && seksjon("Større utgifter fra PC-en", null, o.storePoster.map((u) => rad(
+      utgiftsnavn(u), kr(u.belop_ore), { detalj: utgiftsdetalj(u), kategori: u.kategori })), "", kr(o.store)),
     o.kategorier.length > 0 && seksjon("Brukt per kategori", null,
       o.kategorier.map(([navn, ore]) => rad(navn ?? "Uten kategori", kr(ore), { utseende: kategoriutseende(navn ?? "Uten kategori") }))),
     potter.length > 0 && seksjon("Sparepotter", null, potter.map(pottrad), "", hentet && `saldo per ${kortDato(hentet)}`),
@@ -328,15 +334,16 @@ function tegnUtgifter() {
   const vist = grupper.reduce((n, g) => n + g.utgifter.length, 0);
   return [
     el("h1", {}, "Utgifter"),
-    !vist && el("section", {}, tom("Ingen utgifter ført på telefonen ennå. Trykk på + for å føre den første. Utgifter du fører på PC-en, vises ikke her.")),
+    !vist && el("section", {}, tom("Ingen utgifter ført på telefonen ennå. Trykk på + for å føre den første. Større utgifter fra PC-en står på Oversikt.")),
     ...grupper.map((g) => seksjon(maanedsnavn(g.aar, g.maaned), null, g.utgifter.map((u) => {
-      const navn = u.notat ?? u.kategori ?? "Utgift";
+      const navn = utgiftsnavn(u);
       return rad(navn, kr(u.belop_ore), {
-        detalj: detaljer(kortDato(u.dato), u.notat && u.kategori), kategori: u.kategori,
+        detalj: utgiftsdetalj(u), kategori: u.kategori,
         onEndre: () => redigerUtgift(u), onSlett: () => fjern("utgifter", u, navn),
       });
     }), "", kr(g.sum))),
     vist > 0 && sveiphjelp(),
+    vist > 0 && el("p", { className: "hjelp sveiphjelp" }, "Her står det du har ført på telefonen. Større utgifter fra PC-en står på Oversikt."),
     vist < data.utgifter.length && knapp("Vis alle", () => { visAlle = true; tegn(); }),
     nyUtgift(),
   ];
@@ -414,7 +421,7 @@ function tegnInnstillinger() {
     el("section", {}, el("h2", {}, "Slett"),
       el("div", { className: "knapperad" }, knapp("Slett alt på telefonen", prov(async () => {
         if (await bekreft({
-          tittel: "Slette alt?", tekst: "Lønn, faste utgifter, abonnementer, sparepotter og alle førte utgifter slettes fra telefonen. Dette kan ikke angres.",
+          tittel: "Slette alt?", tekst: "Lønn, faste utgifter, abonnementer, sparepotter, større utgifter fra PC-en og alle førte utgifter slettes fra telefonen. Dette kan ikke angres.",
           knapp: "Slett alt", utfor: lager.slettAlt,
         })) await last();
       }), { className: "fare" }))),
