@@ -119,15 +119,51 @@ export function skillUtSparing(faste) {
   return {
     faste: faste.filter((u) => !erSparing(u)),
     sparing: faste.filter(erSparing).map(({ navn, belop_ore, justert }) => ({
-      navn: navn.slice(SPAREMERKE.length), belop_ore, justert, saldo_ore: null, mal_ore: null, saldo_dato: null,
+      navn: navn.slice(SPAREMERKE.length), belop_ore, justert, saldo_ore: null, mal_ore: null, saldo_dato: null, innskudd: [],
     })),
   };
 }
 
-/** Andelen av målet som er spart, fra 0 til 1. */
-export const fremdrift = (p) => (p.mal_ore <= 0 ? 1 : Math.min(p.saldo_ore / p.mal_ore, 1));
-
 const sum = (liste, belop) => liste.reduce((s, x) => s + belop(x), 0);
+
+// Innskudd med `id` er ført på telefonen. De uten kommer fra PC-en og er alt med i saldo_ore.
+
+/** Saldoen fra PC-en og det som er satt inn på telefonen etterpå. */
+export const saldo = (p) => p.saldo_ore + sum(p.innskudd.filter((i) => i.id), (i) => i.belop_ore);
+
+/** Andelen av målet som er spart, fra 0 til 1. */
+export const fremdrift = (p) => (p.mal_ore <= 0 ? 1 : Math.min(saldo(p) / p.mal_ore, 1));
+
+/** Det som går til potten i perioden: faktiske innskudd, ellers det planlagte. */
+export function innskuddForPeriode(p, aar, maaned, lonningsdag) {
+  const [fra, til] = periode(aar, maaned, lonningsdag);
+  const poster = p.innskudd.filter((i) => fra <= i.dato && i.dato <= til)
+    .sort((a, b) => b.dato.localeCompare(a.dato));
+  const faktisk = poster.length > 0;
+  return { faktisk, poster,
+    belop_ore: faktisk ? sum(poster, (i) => i.belop_ore) : fastForPeriode(p, periodenokkel(aar, maaned)) };
+}
+
+const sammePott = (a, b) => (a.nr && b.nr ? a.nr === b.nr : a.navn === b.navn);
+
+/** Pottene fra en ny kode, med innskuddene som er ført på telefonen. Et innskudd som også er
+ * ført på PC-en, med samme dato og beløp, er da med derfra og telles ikke to ganger. */
+export const flettPotter = (gamle, nye) => nye.map((ny) => {
+  const gammel = gamle.find((p) => sammePott(p, ny));
+  const fraPc = ny.innskudd.filter((i) => !i.id);
+  const egne = new Map([...(gammel?.innskudd ?? []), ...ny.innskudd].filter((i) => i.id).map((i) => [i.id, i]));
+  const ledige = [...fraPc];
+  const beholdt = [...egne.values()].filter((i) => {
+    const treff = ledige.findIndex((x) => x.dato === i.dato && x.belop_ore === i.belop_ore);
+    if (treff >= 0) ledige.splice(treff, 1);
+    return treff < 0;
+  });
+  return { ...ny, innskudd: [...fraPc, ...beholdt] };
+});
+
+/** Potter med innskudd fra telefonen som ikke finnes i den nye koden. */
+export const potterSomForsvinner = (gamle, nye) => gamle.filter((p) =>
+  p.innskudd.some((i) => i.id) && !nye.some((ny) => sammePott(p, ny)));
 
 /** Månedsoversikten. `data` er { lonningsdag, lonn, faste, abonnementer, sparing, store, utgifter }.
  * `store` er større utgifter fra PC-en; `brukt` og `utgifter` er bare det som er ført på telefonen. */
@@ -141,7 +177,7 @@ export function oversikt(data, aar, maaned) {
   const faste = sum(data.faste, (u) => fastForPeriode(u, nokkel));
   const abonnementer = sum(data.abonnementer,
     (a) => abonnementForPeriode(a, aar, maaned, data.lonningsdag));
-  const sparing = sum(data.sparing, (p) => fastForPeriode(p, nokkel));
+  const sparing = sum(data.sparing, (p) => innskuddForPeriode(p, aar, maaned, data.lonningsdag).belop_ore);
   const store = sum(storePoster, (u) => u.belop_ore);
   const brukt = sum(utgifter, (u) => u.belop_ore);
   const perKategori = new Map();

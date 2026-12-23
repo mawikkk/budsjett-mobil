@@ -1,6 +1,6 @@
 // Telefonappen: fire sider over dataene i IndexedDB. Reglene ligger i regn.js.
 
-import { bekreft, skjemadialog } from "./dialog.js";
+import { bekreft, skjemadialog, visningsdialog } from "./dialog.js";
 import { el, kortDato, langDato, maanedsnavn } from "./dom.js";
 import { ikon, kategoriutseende, kule, utseende } from "./ikoner.js";
 import { lagKode, lesKode } from "./kode.js";
@@ -188,17 +188,90 @@ const redigerLonn = () => rediger({
   },
 });
 
+// ---- Potter --------------------------------------------------------------- //
+
+const lagreInnskudd = (p, innskudd) => lager.lagre("sparing", { ...p, innskudd });
+
+const redigerInnskudd = (p, i) => skjemadialog({
+  tittel: i ? "Endre innskudd" : `Sett inn i ${p.navn}`, lagreTekst: i ? "Lagre" : "Sett inn",
+  felter: [{ ...BELOP, hjelp: "Saldoen øker med beløpet." },
+    { navn: "dato", etikett: "Dato", type: "dato", hjelp: "Erstatter det planlagte innskuddet i perioden datoen faller i." },
+    { navn: "notat", etikett: "Notat", valgfri: true }],
+  verdier: i ? { ...i, belop: regn.tilFelt(i.belop_ore) } : { dato: idag() },
+  lagre: (v) => {
+    const t = tolk(v, {
+      belop: (b) => {
+        const ore = regn.tilOre(b);
+        if (!ore) throw new Error("Skriv et beløp over 0.");
+        return ore;
+      },
+      dato: (d) => {
+        if (dato(d) > idag()) throw new Error("Datoen er fram i tid.");
+        return d;
+      },
+      notat: valgfri,
+    });
+    const ny = { id: i?.id ?? crypto.randomUUID(), dato: t.dato, belop_ore: t.belop, notat: t.notat };
+    return lagreInnskudd(p, [...p.innskudd.filter((x) => x.id !== ny.id), ny]);
+  },
+});
+
+const slettInnskudd = (p, i) => bekreft({
+  tittel: `Slette innskuddet på ${kr(i.belop_ore)}?`, tekst: "Saldoen går ned igjen med samme beløp.", knapp: "Slett",
+  utfor: () => lagreInnskudd(p, p.innskudd.filter((x) => x.id !== i.id)),
+});
+
+/** Potten med innskuddene, samlet per periode. Inneværende periode er alltid med. */
+async function aapnePott(id) {
+  const { innhold: flate, lukket } = visningsdialog("Sparepott");
+  const finn = () => data.sparing.find((p) => p.id === id);
+  const etter = async (gjort) => {
+    if (!gjort) return;
+    await last();
+    tegnPott();
+  };
+  const innskuddsrad = (p, i) => rad(kortDato(i.dato), kr(i.belop_ore), {
+    utseende: ["pluss", "sparing"], detalj: detaljer(i.notat, !i.id && "fra PC-en"),
+    onEndre: i.id && (async () => etter(await redigerInnskudd(finn(), i))),
+    onSlett: i.id && (async () => etter(await slettInnskudd(finn(), i))),
+  });
+  function tegnPott() {
+    const p = finn();
+    const perioder = new Map([naa(), ...p.innskudd.map((i) => regn.periodeForDato(i.dato, data.lonningsdag))]
+      .map((m) => [regn.periodenokkel(...m), m]));
+    const nyeste = [...perioder].sort(([a], [b]) => b.localeCompare(a)).map(([, m]) => m);
+    flate.replaceChildren(
+      el("div", { className: "potthode" }, kule(...potteutseende(p)), el("h2", {}, p.navn)),
+      el("p", { className: "saldo" }, kr(regn.saldo(p)), " ", el("small", {}, maaltekst(p))),
+      p.mal_ore ? el("progress", { max: 1, value: regn.fremdrift(p), "aria-label": `Fremdrift for ${p.navn}` }) : "",
+      knapp("Sett inn penger", async () => etter(await redigerInnskudd(finn())), { className: "hoved" }),
+      ...nyeste.map((m) => {
+        const { belop_ore: ore, faktisk, poster } = innskuddNaa(p, m);
+        return el("div", { className: "pottperiode" },
+          el("h3", {}, periodenavn(...m), " ", el("small", {}, datospenn(regn.periode(...m, data.lonningsdag)))),
+          el("p", {}, el("b", {}, kr(ore)), " ", merke(faktisk)),
+          faktisk && el("ul", { className: "liste" }, poster.map((i) => innskuddsrad(p, i))));
+      }),
+      el("p", { className: "hjelp" }, p.innskudd.some((i) => i.id) ? "Trykk på et innskudd for å endre det, eller sveip mot venstre for å slette. " : "",
+        "Før innskuddet på PC-en også, med samme dato og beløp. Når du henter en ny kode, telles det bare én gang."));
+  }
+  tegnPott();
+  await lukket;
+}
+
 // ---- Overføring ----------------------------------------------------------- //
 
 async function lesInn(kode) {
   const ny = await lesKode(kode);
   const finnes = data.faste.length + data.abonnementer.length > 0 || data.lonn.vanlig > 0;
+  const borte = regn.potterSomForsvinner(data.sparing, ny.sparing).map((p) => p.navn);
   const gjort = await bekreft({
     tittel: "Lese inn koden?",
     tekst: `Laget ${langDato(ny.laget)}: lønn, ${ny.faste.length} faste utgifter, ${ny.abonnementer.length} abonnementer, ${ny.sparing.length} sparepotter og ${ny.store.length} større utgifter`
       + (ny.utgifter.length ? `, og ${ny.utgifter.length} førte utgifter.` : ".")
       + (finnes ? " Alt som er hentet fra PC-en før, og endringer i lønn, faste utgifter og abonnementer på telefonen, erstattes." : "")
-      + " Utgiftene du har ført på telefonen, beholdes.",
+      + " Utgifter og innskudd du har ført på telefonen, beholdes."
+      + (borte.length ? ` Men ${borte.join(" og ")} finnes ikke lenger på PC-en, og forsvinner med innskuddene.` : ""),
     knapp: "Les inn",
     utfor: () => lager.lesInn(ny),
   });
@@ -260,12 +333,12 @@ function nedtelling() {
 
 /** Én post i en liste. Med `onEndre` er hele raden en knapp. `kategori` gir ikon når navnet ikke gjør det.
  * Med `onSlett` ligger «Slett» til høyre for raden og kommer fram når den sveipes mot venstre. */
-function rad(navn, belop, { detalj, kategori, onEndre, onSlett, andel, utseende: valgtUtseende } = {}) {
+function rad(navn, belop, { detalj, kategori, onEndre, onSlett, andel, handling = "Endre", utseende: valgtUtseende } = {}) {
   const tekster = [kule(...(valgtUtseende ?? utseende(navn, kategori))), el("span", { className: "navn" }, navn), el("span", { className: "belop" }, belop),
     detalj && el("span", { className: "detalj" }, detalj),
     andel !== undefined && el("progress", { max: 1, value: andel, "aria-label": `Fremdrift for ${navn}` })];
   const linje = el("li", { className: onSlett ? "sveip" : "" },
-    onEndre ? knapp(tekster, onEndre, { className: "rad", "aria-label": `Endre ${navn}, ${belop}` })
+    onEndre ? knapp(tekster, onEndre, { className: "rad", "aria-label": `${handling} ${navn}, ${belop}` })
       : el("div", { className: "rad" }, tekster),
     onSlett && knapp("Slett", async () => {
       await onSlett();
@@ -276,9 +349,13 @@ function rad(navn, belop, { detalj, kategori, onEndre, onSlett, andel, utseende:
 
 const sveiphjelp = () => el("p", { className: "hjelp sveiphjelp" }, "Trykk på en rad for å endre den, eller sveip mot venstre for å slette.");
 
-const pottrad = (p) => rad(p.navn, kr(p.saldo_ore), {
-  utseende: potteutseende(p),
-  detalj: p.mal_ore ? detaljer(`av ${kr(p.mal_ore)}`, `${Math.round(regn.fremdrift(p) * 100)} %`) : "uten mål",
+const maaltekst = (p) => (p.mal_ore ? detaljer(`av ${kr(p.mal_ore)}`, `${Math.round(regn.fremdrift(p) * 100)} %`) : "uten mål");
+const merke = (faktisk) => el("span", { className: faktisk ? "merkelapp" : "merkelapp svak" }, faktisk ? "faktisk" : "planlagt");
+const innskuddNaa = (p, periode = aktivPeriode()) => regn.innskuddForPeriode(p, ...periode, data.lonningsdag);
+
+const pottrad = (p) => rad(p.navn, kr(regn.saldo(p)), {
+  utseende: potteutseende(p), handling: "Åpne", onEndre: () => aapnePott(p.id),
+  detalj: [`${maaltekst(p)} · inn ${kr(innskuddNaa(p).belop_ore)} `, merke(innskuddNaa(p).faktisk)],
   andel: p.mal_ore ? regn.fremdrift(p) : undefined,
 });
 /** Potter uten treff på navnet får sparefargen, som på PC-en. */
@@ -379,8 +456,9 @@ function tegnFaste() {
         });
       }), "Ingen abonnementer ennå."),
     seksjon("Sparing", null, data.sparing.map((p) => {
-      const ore = regn.fastForPeriode(p, nokkel);
-      return rad(p.navn, kr(ore), { detalj: vanlig(ore, p.belop_ore), utseende: potteutseende(p) });
+      const { belop_ore: ore, faktisk } = innskuddNaa(p);
+      const ellers = vanlig(ore, p.belop_ore);
+      return rad(p.navn, kr(ore), { detalj: [merke(faktisk), ellers && ` ${ellers}`], utseende: potteutseende(p) });
     }), "Ingen sparing ennå. Den hentes fra PC-en.", data.sparing.length > 0 && kr(o.sparing)),
     data.sparing.some((p) => p.saldo_ore === null)
       && el("p", { className: "hjelp sveiphjelp" }, "Hent en ny kode fra PC-en for å se saldo og mål i pottene."),
@@ -418,13 +496,13 @@ function tegnInnstillinger() {
         knapp("Skann kode", prov(async () => { const k = await skannKode(); if (k) await lesInn(k); }), { className: "hoved" }),
         knapp("Lim inn kode", prov(limInn)))),
     el("section", {}, el("h2", {}, "Sikkerhetskopi"),
-      el("p", { className: "dempet" }, "Tallene finnes bare på denne telefonen, og forsvinner hvis du sletter appen. Koden inneholder alt, også utgiftene, og leses inn med «Lim inn kode». Den er ikke kryptert."),
+      el("p", { className: "dempet" }, "Tallene finnes bare på denne telefonen, og forsvinner hvis du sletter appen. Koden inneholder alt, også utgiftene og innskuddene, og leses inn med «Lim inn kode». Den er ikke kryptert."),
       el("div", { className: "knapperad" }, knapp("Kopier sikkerhetskopi", prov(kopier)))),
     melding, status,
     el("section", {}, el("h2", {}, "Slett"),
       el("div", { className: "knapperad" }, knapp("Slett alt på telefonen", prov(async () => {
         if (await bekreft({
-          tittel: "Slette alt?", tekst: "Lønn, faste utgifter, abonnementer, sparepotter, større utgifter fra PC-en og alle førte utgifter slettes fra telefonen. Dette kan ikke angres.",
+          tittel: "Slette alt?", tekst: "Lønn, faste utgifter, abonnementer, sparepotter, større utgifter fra PC-en og alle førte utgifter og innskudd slettes fra telefonen. Dette kan ikke angres.",
           knapp: "Slett alt", utfor: lager.slettAlt,
         })) await last();
       }), { className: "fare" }))),

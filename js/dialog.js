@@ -139,6 +139,16 @@ export function skjemadialog({ tittel, felter, verdier = {}, lagre, lagreTekst =
   });
 }
 
+/** Dialog som viser noe. Fyll `innhold`; `lukket` er ferdig når den lukkes. */
+export function visningsdialog(tittel) {
+  const innhold = el("div", { className: "innhold" });
+  const dialog = el("dialog", { "aria-label": tittel }, innhold,
+    el("div", { className: "knapperad" }, el("button", { type: "button", onclick: () => dialog.close() }, "Lukk")));
+  const lukket = new Promise((ferdig) => { dialog.addEventListener("close", ferdig); });
+  visDialog(dialog);
+  return { innhold, lukket };
+}
+
 /** Spør før sletting. `utfor` kjøres ved ja. Gir true når det er gjort. */
 export function bekreft({ tittel, tekst, knapp, utfor }) {
   return new Promise((ferdig) => {

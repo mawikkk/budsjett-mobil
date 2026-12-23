@@ -1,6 +1,6 @@
 // All lagring på telefonen (IndexedDB). Ingenting sendes noe sted.
 
-import { skillUtSparing } from "./regn.js";
+import { flettPotter, skillUtSparing } from "./regn.js";
 
 const NAVN = "budsjett-mobil"; // andre sider på samme github.io-adresse deler lagringsplass
 const LISTER = ["faste", "abonnementer", "sparing", "store", "utgifter"]; // «store» er større utgifter fra PC-en
@@ -66,6 +66,8 @@ export async function lesAlt() {
     navngiving: innstilling("navngiving", "utbetales"),
     lonn: innstilling("lonn", { vanlig: 0, perioder: {} }),
     ...Object.fromEntries(LISTER.map((navn) => [navn, s[navn].result])),
+    // Potter lagret før telefonen kunne ta imot innskudd, mangler lista.
+    sparing: s.sparing.result.map((p) => ({ innskudd: [], ...p })),
   };
 }
 
@@ -80,12 +82,16 @@ export const lagreInnstillinger = (verdier) =>
     for (const [navn, verdi] of Object.entries(verdier)) lager("innstillinger").put({ navn, verdi });
   });
 
-/** Erstatter lønn, faste utgifter, abonnementer, sparepotter og større utgifter fra PC-en. Utgifter legges til, aldri fjernes. */
+/** Erstatter lønn, faste utgifter, abonnementer, sparepotter og større utgifter fra PC-en.
+ * Utgifter legges til og fjernes aldri, og innskudd ført på telefonen følger med potten. */
 export const lesInn = (data) => transaksjon(ALLE, "readwrite", (lager) => {
-  for (const liste of ["faste", "abonnementer", "sparing", "store"]) {
+  const erstatt = (liste, poster) => {
     lager(liste).clear();
-    for (const post of data[liste]) lager(liste).put({ id: crypto.randomUUID(), ...post });
-  }
+    for (const post of poster) lager(liste).put({ id: crypto.randomUUID(), ...post });
+  };
+  for (const liste of ["faste", "abonnementer", "store"]) erstatt(liste, data[liste]);
+  const gamle = lager("sparing").getAll();
+  gamle.onsuccess = () => erstatt("sparing", flettPotter(gamle.result.map((p) => ({ innskudd: [], ...p })), data.sparing));
   for (const u of data.utgifter) lager("utgifter").put(u); // samme id gir ingen dobbeltføring
   lager("innstillinger").put({ navn: "lonn", verdi: data.lonn });
   lager("innstillinger").put({ navn: "lonningsdag", verdi: data.lonningsdag });

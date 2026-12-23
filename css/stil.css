@@ -147,6 +147,16 @@ textarea { font: 16px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anyw
 dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border: 1px solid var(--kant-lys); border-radius: 18px; background: linear-gradient(160deg, rgb(115 119 217 / .08), transparent 50%), var(--flate); color: var(--tekst); overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(0 0 0 / .65); }
 dialog h2 { margin-bottom: 16px; font-size: 18px; }
+.merkelapp { padding: 1px 6px; border-radius: 999px; background: #35317A; color: #fff; font-size: 11px; white-space: nowrap; }
+.merkelapp.svak { background: none; box-shadow: inset 0 0 0 1px var(--kant-lys); color: var(--dempet); }
+.potthode { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.potthode h2 { margin: 0; }
+.innhold .saldo { margin: 0; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.innhold small { color: var(--dempet); font-size: 13px; font-weight: 400; }
+.innhold > .hoved { width: 100%; margin-top: 10px; }
+.pottperiode { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--kant); }
+.pottperiode h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.pottperiode p { margin: 2px 0 0; }
 dialog video { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #000; }
 .felt { margin-bottom: 14px; }
 .felt label { display: block; margin-bottom: 5px; color: var(--dempet); font-size: 14px; }

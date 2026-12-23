@@ -42,10 +42,16 @@ function rens(d) {
       krev(erTekst(navn) && erOre(belop_ore) && erDag(dag) && erValgfri(kategori) && erPerioder(justert));
       return { navn, belop_ore, dag, kategori, justert };
     }),
-    sparing: liste(sparing, ({ navn, belop_ore, justert, saldo_ore, mal_ore, saldo_dato = d.laget }) => {
-      krev(erTekst(navn) && erOre(belop_ore) && erPerioder(justert) && belop(saldo_ore) && belop(mal_ore)
+    sparing: liste(sparing, ({ navn, belop_ore, justert, saldo_ore, mal_ore, saldo_dato = d.laget, nr = null, innskudd = [] }) => {
+      krev((nr === null || Number.isInteger(nr)) && erTekst(navn) && erOre(belop_ore) && erPerioder(justert) && belop(saldo_ore) && belop(mal_ore)
         && (saldo_ore === null) === (mal_ore === null) && (saldo_dato === null || gyldigDato(saldo_dato)));
-      return { navn, belop_ore, justert, saldo_ore, mal_ore, saldo_dato };
+      return {
+        nr, navn, belop_ore, justert, saldo_ore, mal_ore, saldo_dato,
+        innskudd: liste(innskudd, ({ id, dato, belop_ore: ore, notat }) => {
+          krev((id === undefined || erTekst(id)) && gyldigDato(dato) && erOre(ore) && ore > 0 && erValgfri(notat));
+          return { ...(id && { id }), dato, belop_ore: ore, notat };
+        }),
+      };
     }),
     abonnementer: liste(d.abonnementer, ({ navn, belop_ore, intervall, fornyelsesdato, kategori }) => {
       krev(erTekst(navn) && erOre(belop_ore) && ["mnd", "kvartal", "aar"].includes(intervall)
